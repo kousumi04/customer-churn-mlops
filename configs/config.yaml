@@ -5,7 +5,11 @@ project:
 data:
   raw_path: "data/raw/telco_churn.csv"
   processed_dir: "data/processed"
+  train_path: "data/processed/train.csv"
+  test_path: "data/processed/test.csv"
+  benchmark_path: "data/processed/benchmark.csv"
   validation_report_path: "data/validation/validation_report.json"
   target_column: "Churn"
   id_column: "customerID"
-  test_size: 0.2
+  test_size: 0.15
+  benchmark_size: 0.15
