@@ -18,3 +18,10 @@ mlflow:
   tracking_uri: "sqlite:///mlflow.db"
   experiment_name: "telco-customer-churn"
   registered_model_name: "Telco_Churn_Classifier"
+
+promotion:
+  min_f1_score: 0.58
+  min_recall: 0.70
+  min_f1_improvement: 0.005
+  max_recall_regression: 0.02
+  decision_report_path: "reports/evaluation/promotion_decision.json"
