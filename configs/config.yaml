@@ -1,0 +1,11 @@
+project:
+  name: "customer-churn-mlops"
+  random_state: 42
+
+data:
+  raw_path: "data/raw/telco_churn.csv"
+  processed_dir: "data/processed"
+  validation_report_path: "data/validation/validation_report.json"
+  target_column: "Churn"
+  id_column: "customerID"
+  test_size: 0.2

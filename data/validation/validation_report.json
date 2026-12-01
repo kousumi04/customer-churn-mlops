@@ -1,0 +1,16 @@
+{
+  "timestamp_utc": "2026-12-01T16:38:29.660582+00:00",
+  "dataset_path": "data\\raw\\telco_churn.csv",
+  "dataset_sha256": "88be4b93fbe0cc83421af1c503794c97c342eca914c1576db7c276e61d61358a",
+  "row_count": 7043,
+  "column_count": 21,
+  "missing_values_per_column": {
+    "TotalCharges": 11
+  },
+  "target_distribution": {
+    "No": 0.7346,
+    "Yes": 0.2654
+  },
+  "status": "PASSED",
+  "errors": []
+}
