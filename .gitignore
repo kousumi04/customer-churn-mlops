@@ -1,0 +1,28 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Local MLflow artifacts & SQLite DB (never commit local DBs)
+mlruns/
+mlartifacts/
+mlflow.db
+mlflow.db-journal
+
+# Environment variables & secrets
+.env
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
