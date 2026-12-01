@@ -13,3 +13,8 @@ data:
   id_column: "customerID"
   test_size: 0.15
   benchmark_size: 0.15
+
+mlflow:
+  tracking_uri: "sqlite:///mlflow.db"
+  experiment_name: "telco-customer-churn"
+  registered_model_name: "Telco_Churn_Classifier"
