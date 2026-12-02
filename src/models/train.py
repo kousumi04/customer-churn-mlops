@@ -44,12 +44,12 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
 
 def configure_mlflow(config: dict[str, Any]) -> str:
     """Configure MLflow tracking/registry URIs and experiment (env vars override local config)."""
-    tracking_uri = os.getenv(
-        "MLFLOW_TRACKING_URI", config["mlflow"]["tracking_uri"]
+    tracking_uri = (
+        os.getenv("MLFLOW_TRACKING_URI") or config["mlflow"]["tracking_uri"]
     )
-    registry_uri = os.getenv("MLFLOW_REGISTRY_URI", tracking_uri)
-    experiment_name = os.getenv(
-        "MLFLOW_EXPERIMENT_NAME", config["mlflow"]["experiment_name"]
+    registry_uri = os.getenv("MLFLOW_REGISTRY_URI") or tracking_uri
+    experiment_name = (
+        os.getenv("MLFLOW_EXPERIMENT_NAME") or config["mlflow"]["experiment_name"]
     )
 
     mlflow.set_tracking_uri(tracking_uri)
@@ -139,7 +139,6 @@ def train_and_track_models(
             eval_output = evaluate_classifier(pipeline, X_test, y_test)
             metrics = eval_output["metrics"]
 
-            # Log training metadata as tags
             mlflow.set_tags(
                 {
                     "model_name": model_name,
@@ -149,7 +148,6 @@ def train_and_track_models(
                 }
             )
 
-            # Log parameters and sample counts
             mlflow.log_params(
                 {
                     "model_type": model_name,
@@ -160,10 +158,8 @@ def train_and_track_models(
                 }
             )
 
-            # Log evaluation metrics
             mlflow.log_metrics(metrics)
 
-            # Save and log evaluation artifacts
             cm_path = save_confusion_matrix_plot(
                 eval_output["confusion_matrix"],
                 model_name=model_name,
@@ -176,7 +172,6 @@ def train_and_track_models(
             mlflow.log_artifact(str(cm_path), artifact_path="evaluation")
             mlflow.log_artifact(str(report_path), artifact_path="evaluation")
 
-            # Log the full Scikit-learn Pipeline with signature
             signature = infer_signature(X_train.head(5), pipeline.predict(X_train.head(5)))
             mlflow.sklearn.log_model(
                 sk_model=pipeline,

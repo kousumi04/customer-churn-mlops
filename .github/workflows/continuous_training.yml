@@ -30,9 +30,12 @@ jobs:
 
       - name: Run end-to-end Continuous Training pipeline
         env:
-          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
-          MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
-          MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+          MLFLOW_TRACKING_URI: "databricks"
+          MLFLOW_REGISTRY_URI: "databricks-uc"
+          MLFLOW_EXPERIMENT_NAME: "/Shared/telco-customer-churn"
+          MLFLOW_REGISTERED_MODEL_NAME: "workspace.default.telco_churn_classifier"
         run: python -m src.pipelines.continuous_training
 
       - name: Upload evaluation & promotion reports

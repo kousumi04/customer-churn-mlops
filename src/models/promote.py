@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-import os
 
 import pandas as pd
 
@@ -43,21 +43,18 @@ def evaluate_promotion_gates(
     cand_f1 = candidate_metrics["f1_score"]
     cand_recall = candidate_metrics["recall"]
 
-    # Gate 1: Absolute minimum F1 floor
     if cand_f1 < min_f1:
         return (
             False,
             f"Rejected: candidate F1 ({cand_f1:.4f}) is below minimum threshold ({min_f1:.4f}).",
         )
 
-    # Gate 2: Absolute minimum Recall floor
     if cand_recall < min_recall:
         return (
             False,
             f"Rejected: candidate Recall ({cand_recall:.4f}) is below minimum threshold ({min_recall:.4f}).",
         )
 
-    # Bootstrap case: no existing champion yet
     if champion_metrics is None:
         return (
             True,
@@ -70,7 +67,6 @@ def evaluate_promotion_gates(
     f1_delta = cand_f1 - champ_f1
     recall_drop = champ_recall - cand_recall
 
-    # Gate 3: Minimum F1 improvement over existing champion
     if f1_delta < min_f1_improvement:
         return (
             False,
@@ -78,7 +74,6 @@ def evaluate_promotion_gates(
             f"({min_f1_improvement:+.4f}). Champion preserved.",
         )
 
-    # Gate 4: Maximum acceptable Recall regression
     if recall_drop > max_recall_regression:
         return (
             False,
@@ -101,8 +96,9 @@ def run_champion_vs_candidate_evaluation(
     config = load_yaml(config_path)
     configure_mlflow(config)
 
-    registered_model_name = os.getenv(
-    "MLFLOW_REGISTERED_MODEL_NAME", config["mlflow"]["registered_model_name"]
+    registered_model_name = (
+        os.getenv("MLFLOW_REGISTERED_MODEL_NAME")
+        or config["mlflow"]["registered_model_name"]
     )
     target_col = config["data"]["target_column"]
     benchmark_path = Path(config["data"]["benchmark_path"])
@@ -115,7 +111,6 @@ def run_champion_vs_candidate_evaluation(
     X_bench = benchmark_df.drop(columns=[target_col])
     y_bench = benchmark_df[target_col]
 
-    # 1. Load candidate
     cand_mv, cand_pipeline = load_model_by_alias(registered_model_name, CANDIDATE_ALIAS)
     if cand_mv is None or cand_pipeline is None:
         raise RuntimeError(
@@ -125,21 +120,18 @@ def run_champion_vs_candidate_evaluation(
     cand_eval = evaluate_classifier(cand_pipeline, X_bench, y_bench)
     cand_metrics = cand_eval["metrics"]
 
-    # 2. Load existing champion (if present)
     champ_mv, champ_pipeline = load_model_by_alias(registered_model_name, CHAMPION_ALIAS)
     champ_metrics: dict[str, float] | None = None
     if champ_mv is not None and champ_pipeline is not None:
         champ_eval = evaluate_classifier(champ_pipeline, X_bench, y_bench)
         champ_metrics = champ_eval["metrics"]
 
-    # 3. Apply promotion quality gates
     promoted, reason = evaluate_promotion_gates(
         candidate_metrics=cand_metrics,
         champion_metrics=champ_metrics,
         thresholds=promo_cfg,
     )
 
-    # 4. Execute decision
     if promoted:
         promote_to_champion(
             registered_model_name=registered_model_name,
@@ -154,7 +146,6 @@ def run_champion_vs_candidate_evaluation(
             reason,
         )
 
-    # 5. Save structured promotion decision report
     decision_record: dict[str, Any] = {
         "timestamp_utc": datetime.now(timezone.utc).isoformat(),
         "registered_model_name": registered_model_name,
@@ -180,9 +171,15 @@ def run_champion_vs_candidate_evaluation(
     logger.info("Promotion decision saved to %s", report_path)
 
     print("\n=== Champion vs. Candidate Evaluation (Benchmark Set) ===")
-    print(f"Candidate (v{cand_mv.version}) : F1={cand_metrics['f1_score']:.4f} | Recall={cand_metrics['recall']:.4f} | PR-AUC={cand_metrics['pr_auc']:.4f}")
+    print(
+        f"Candidate (v{cand_mv.version}) : F1={cand_metrics['f1_score']:.4f} | "
+        f"Recall={cand_metrics['recall']:.4f} | PR-AUC={cand_metrics['pr_auc']:.4f}"
+    )
     if champ_metrics:
-        print(f"Champion  (v{champ_mv.version}) : F1={champ_metrics['f1_score']:.4f} | Recall={champ_metrics['recall']:.4f} | PR-AUC={champ_metrics['pr_auc']:.4f}")
+        print(
+            f"Champion  (v{champ_mv.version}) : F1={champ_metrics['f1_score']:.4f} | "
+            f"Recall={champ_metrics['recall']:.4f} | PR-AUC={champ_metrics['pr_auc']:.4f}"
+        )
     else:
         print("Champion       : None (initial bootstrap)")
     print(f"Decision       : {decision_record['decision']}")

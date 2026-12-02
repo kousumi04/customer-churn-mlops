@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -32,7 +33,6 @@ def run_continuous_training(
     data_cfg = config["data"]
     mlflow_cfg = config["mlflow"]
 
-    # Optional Trigger C: Performance-based retraining gate
     if check_degradation_first:
         logger.info("Step 0: Checking @champion performance on incoming labeled batch...")
         monitor_report = check_champion_performance(config_path=config_path)
@@ -41,14 +41,12 @@ def run_continuous_training(
             return {"status": "SKIPPED_CHAMPION_HEALTHY", "monitoring": monitor_report}
         logger.warning("Performance degradation detected. Proceeding with retraining...")
 
-    # Step 1: Data Validation (Pandera)
     logger.info("Step 1/5: Validating raw dataset...")
     validate_dataset(
         raw_data_path=data_cfg["raw_path"],
         report_path=data_cfg["validation_report_path"],
     )
 
-    # Step 2: Stratified Train / Test / Benchmark Splitting
     logger.info("Step 2/5: Splitting dataset...")
     split_dataset(
         raw_path=data_cfg["raw_path"],
@@ -61,14 +59,12 @@ def run_continuous_training(
         random_state=config["project"]["random_state"],
     )
 
-    # Step 3: Model Training & MLflow Experiment Tracking
     logger.info("Step 3/5: Training models and logging to MLflow...")
     run_results = train_and_track_models(
         config_path=config_path,
         model_config_path=model_config_path,
     )
 
-    # Select the best model from THIS training batch by test F1-score
     best_model_name, best_run_info = max(
         run_results.items(), key=lambda item: item[1]["f1_score"]
     )
@@ -80,13 +76,16 @@ def run_continuous_training(
         best_run_info["run_id"][:8],
     )
 
-    # Step 4: Register Best Model as '@candidate'
     logger.info("Step 4/5: Registering best model as '@candidate'...")
     configure_mlflow(config)
+    registered_model_name = (
+        os.getenv("MLFLOW_REGISTERED_MODEL_NAME")
+        or mlflow_cfg["registered_model_name"]
+    )
     dataset_hash = compute_file_hash(Path(data_cfg["raw_path"]))
     mv = register_candidate_model(
         run_id=best_run_info["run_id"],
-        registered_model_name=mlflow_cfg["registered_model_name"],
+        registered_model_name=registered_model_name,
         model_type=best_model_name,
         dataset_sha256=dataset_hash,
         metrics={
@@ -96,7 +95,6 @@ def run_continuous_training(
         },
     )
 
-    # Step 5: Champion vs. Candidate Evaluation & Conditional Promotion
     logger.info("Step 5/5: Running Champion vs. Candidate evaluation...")
     decision = run_champion_vs_candidate_evaluation(config_path=config_path)
 
@@ -115,7 +113,9 @@ def run_continuous_training(
 
 def main() -> None:
     """CLI entry point for the Continuous Training pipeline."""
-    parser = argparse.ArgumentParser(description="Run end-to-end Continuous Training pipeline.")
+    parser = argparse.ArgumentParser(
+        description="Run end-to-end Continuous Training pipeline."
+    )
     parser.add_argument(
         "--check-degradation",
         action="store_true",
