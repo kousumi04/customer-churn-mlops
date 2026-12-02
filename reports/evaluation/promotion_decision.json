@@ -1,9 +1,9 @@
 {
-  "timestamp_utc": "2026-12-01T17:52:11.345851+00:00",
+  "timestamp_utc": "2026-12-02T04:17:39.361378+00:00",
   "registered_model_name": "Telco_Churn_Classifier",
   "benchmark_samples": 1057,
-  "candidate_version": "1",
-  "candidate_run_id": "a05e7747d14642079a22b21876d3fa26",
+  "candidate_version": "2",
+  "candidate_run_id": "06a383d277d047f1bcdd5319d3cd7177",
   "candidate_metrics": {
     "accuracy": 0.7436,
     "precision": 0.5102,

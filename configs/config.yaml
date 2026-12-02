@@ -25,3 +25,9 @@ promotion:
   min_f1_improvement: 0.005
   max_recall_regression: 0.02
   decision_report_path: "reports/evaluation/promotion_decision.json"
+
+monitoring:
+  incoming_batch_path: "data/raw/incoming_batch.csv"
+  report_path: "reports/evaluation/monitoring_report.json"
+  min_f1_threshold: 0.58
+  min_recall_threshold: 0.70
