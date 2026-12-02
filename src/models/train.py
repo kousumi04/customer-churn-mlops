@@ -43,17 +43,22 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
 
 
 def configure_mlflow(config: dict[str, Any]) -> str:
-    """Configure MLflow tracking URI (env var overrides local config) and experiment."""
+    """Configure MLflow tracking/registry URIs and experiment (env vars override local config)."""
     tracking_uri = os.getenv(
         "MLFLOW_TRACKING_URI", config["mlflow"]["tracking_uri"]
     )
-    experiment_name = config["mlflow"]["experiment_name"]
+    registry_uri = os.getenv("MLFLOW_REGISTRY_URI", tracking_uri)
+    experiment_name = os.getenv(
+        "MLFLOW_EXPERIMENT_NAME", config["mlflow"]["experiment_name"]
+    )
 
     mlflow.set_tracking_uri(tracking_uri)
+    mlflow.set_registry_uri(registry_uri)
     mlflow.set_experiment(experiment_name)
     logger.info(
-        "MLflow configured | tracking_uri=%s | experiment=%s",
+        "MLflow configured | tracking_uri=%s | registry_uri=%s | experiment=%s",
         tracking_uri,
+        registry_uri,
         experiment_name,
     )
     return tracking_uri

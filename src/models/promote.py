@@ -8,6 +8,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+import os
 
 import pandas as pd
 
@@ -100,7 +101,9 @@ def run_champion_vs_candidate_evaluation(
     config = load_yaml(config_path)
     configure_mlflow(config)
 
-    registered_model_name = config["mlflow"]["registered_model_name"]
+    registered_model_name = os.getenv(
+    "MLFLOW_REGISTERED_MODEL_NAME", config["mlflow"]["registered_model_name"]
+    )
     target_col = config["data"]["target_column"]
     benchmark_path = Path(config["data"]["benchmark_path"])
     promo_cfg = config["promotion"]
