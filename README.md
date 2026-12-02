@@ -1,92 +1,190 @@
 <div align="center">
   <h1>Customer Churn MLOps</h1>
-  <p><strong>An end-to-end, reproducible machine learning workflow for predicting Telco customer churn.</strong></p>
+  <p><strong>A reproducible machine learning lifecycle for Telco customer-churn prediction.</strong></p>
   <p>
     <img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python">
-    <img src="https://img.shields.io/badge/scikit--learn-Preprocessing%20%26%20models-F7931E?logo=scikitlearn&logoColor=white" alt="scikit-learn">
+    <img src="https://img.shields.io/badge/scikit--learn-Pipelines-F7931E?logo=scikitlearn&logoColor=white" alt="scikit-learn">
     <img src="https://img.shields.io/badge/MLflow-Tracking%20%26%20Registry-0194E2?logo=mlflow&logoColor=white" alt="MLflow">
-    <img src="https://img.shields.io/badge/Pandera-Data%20validation-6C43E0" alt="Pandera">
+    <img src="https://img.shields.io/badge/Pandera-Data%20Validation-6C43E0" alt="Pandera">
     <img src="https://img.shields.io/badge/XGBoost-Modeling-EC6B23?logo=xgboost&logoColor=white" alt="XGBoost">
+    <img src="https://img.shields.io/badge/GitHub_Actions-CI%20%26%20CT-2088FF?logo=githubactions&logoColor=white" alt="GitHub Actions">
   </p>
 </div>
 
-## Overview
+## Executive summary
 
-This project builds and tracks churn classifiers on the IBM Telco Customer Churn dataset. The repository currently includes schema validation, reproducible stratified data splits, leakage-safe preprocessing, three model training runs, evaluation artifacts, and an MLflow Model Registry workflow that evaluates candidate models before assigning the champion alias.
+This repository demonstrates the complete lifecycle of a churn-classification model, from raw Telco data to a governed model version in the MLflow Model Registry. The workflow validates data before it is used, creates deterministic and stratified data partitions, trains multiple leakage-safe pipelines, records each experiment, registers the best training candidate, and promotes a candidate only after an independent benchmark comparison.
 
-The current dataset contains **7,043 customer records** and **21 columns**. The validation report records a successful schema check; 11 blank `TotalCharges` values are retained as missing values for later imputation inside the training pipeline.
+The project uses the IBM Telco Customer Churn dataset, containing **7,043 customer records and 21 columns**. It treats churn as the positive class and is designed to identify customers who may leave a telecommunications service. The checked-in reports, figures, registry screenshots, and GitHub Actions screenshots provide evidence of the completed workflow.
 
-## Tech Stack
+This is an MLOps training project focused on the model lifecycle. It does not include a prediction API or a live data-ingestion service; the `@champion` alias identifies the approved registry model that a serving application would load.
 
-<p>
-  <img src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/python/python-original.svg" alt="Python" width="44" height="44" title="Python">
-  <img src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/pandas/pandas-original.svg" alt="Pandas" width="44" height="44" title="Pandas">
-  <img src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/numpy/numpy-original.svg" alt="NumPy" width="44" height="44" title="NumPy">
-  <img src="https://upload.wikimedia.org/wikipedia/commons/0/05/Scikit_learn_logo_small.svg" alt="scikit-learn" height="44" title="scikit-learn">
-  <!-- <img src="https://mlflow.org/docs/latest/images/MLflow-logo.svg" alt="MLflow" height="44" title="MLflow"> -->
-  <img src="https://raw.githubusercontent.com/dmlc/dmlc.github.io/master/img/logo-m/xgboost.png" alt="XGBoost" height="44" title="XGBoost">
-  <img src="https://pandera.readthedocs.io/en/stable/_static/pandera-logo.png" alt="Pandera" height="44" title="Pandera">
-</p>
+## Contents
 
-| Area | Tools |
+- [Business problem and scope](#business-problem-and-scope)
+- [Solution architecture](#solution-architecture)
+- [Pipeline in detail](#pipeline-in-detail)
+- [Model governance and release rules](#model-governance-and-release-rules)
+- [Results](#results)
+- [Automation](#automation)
+- [Run locally](#run-locally)
+- [Configuration, artifacts, and repository layout](#configuration-artifacts-and-repository-layout)
+
+## Business problem and scope
+
+Customer churn affects recurring revenue and retention costs. The model estimates the likelihood that a customer will churn from the attributes available in the Telco dataset, including tenure, contract type, payment method, services, and charges. Teams can use such a score to prioritize retention outreach, then combine it with business rules, customer consent requirements, and the cost of interventions.
+
+The repository evaluates binary classifiers. A positive prediction means **Churn**. Model selection considers multiple measures, with F1 as the primary ranking metric for training candidates and recall protected by release gates. This favors a balanced model while reducing the chance that a new model misses substantially more customers who actually churn.
+
+| In scope | Implementation |
 |---|---|
-| Language and data | Python, pandas, NumPy |
-| Data contracts | Pandera |
-| Features and models | scikit-learn pipelines, Logistic Regression, Random Forest, XGBoost |
-| Experiment tracking and model registry | MLflow with a local SQLite tracking store |
-| Metrics and plots | scikit-learn metrics, Matplotlib |
-| Configuration | YAML |
+| Data quality controls | Pandera schema validation, semantic checks, and source-file hashing |
+| Reproducible experimentation | Fixed seed, versioned YAML configuration, deterministic split process, MLflow runs |
+| Training and evaluation | Three classifiers, reusable preprocessing, metrics and evaluation artifacts |
+| Model governance | MLflow model versions, lineage tags, candidate and champion aliases, benchmark gates |
+| Operational checks | Labeled-batch performance monitoring and retraining trigger |
+| Automation | GitHub Actions continuous integration and continuous training workflow |
 
-## Pipeline
+## Solution architecture
 
 ```mermaid
 flowchart LR
-    A[Raw Telco CSV] --> B[Schema and data validation]
-    B --> C[Stratified train / test / benchmark split]
-    C --> D[Feature engineering and preprocessing]
-    D --> E[Train Logistic Regression, Random Forest, XGBoost]
-    E --> F[Evaluate on test set]
-    F --> G[Track parameters, metrics, model and artifacts in MLflow]
-    G --> H[Register best run as candidate]
-    H --> I[Compare candidate and champion on fixed benchmark]
-    I --> J{Promotion gates pass?}
-    J -->|Yes| K[Set champion alias]
-    J -->|No| L[Keep existing champion]
+    A[Raw Telco CSV] --> B[Schema validation]
+    B --> C[Stratified data split]
+    C --> D[Train partition]
+    C --> E[Test partition]
+    C --> F[Fixed benchmark]
+    D --> G[Feature engineering and preprocessing]
+    G --> H[Logistic Regression]
+    G --> I[Random Forest]
+    G --> J[XGBoost]
+    H --> K[MLflow experiment tracking]
+    I --> K
+    J --> K
+    E --> K
+    K --> L[Best F1 training run]
+    L --> M[MLflow Registry: @candidate]
+    M --> N[Benchmark comparison]
+    F --> N
+    O[MLflow Registry: @champion] --> N
+    N --> P{Release gates pass?}
+    P -->|Yes| Q[Assign @champion]
+    P -->|No| R[Keep current champion]
+    S[Labeled incoming batch] --> T[Champion monitoring]
+    O --> T
+    T -->|Metrics below thresholds| B
 ```
 
-### 1. Validate the raw data
+### Components
 
-`src/data/validate_data.py` reads the configured CSV and checks it against a strict Pandera schema: expected columns and types, allowed category values, nonnegative numeric fields, and unique customer IDs. It normalizes blank `TotalCharges` strings to missing numeric values, computes a SHA-256 fingerprint for lineage, and writes a JSON report to `data/validation/validation_report.json`. Invalid data stops the pipeline with details in the report.
+| Component | Responsibility | Primary implementation |
+|---|---|---|
+| Data validation | Reject malformed or semantically invalid source data before splitting or training | `src/data/validate_data.py` |
+| Data preparation | Create reproducible train, test, and benchmark partitions | `src/data/split_data.py` |
+| Feature pipeline | Apply identical feature logic during fitting, evaluation, and later inference | `src/features/preprocess.py` |
+| Model training | Fit enabled models, evaluate them, generate artifacts, and log MLflow runs | `src/models/train.py` |
+| Registry management | Register a model version, attach lineage, and manage aliases | `src/registry/model_registry.py` |
+| Release evaluation | Compare candidate and champion on the protected benchmark partition | `src/models/promote.py` |
+| Monitoring | Score the champion against a labeled incoming batch and determine if retraining is required | `src/monitoring/monitor.py` |
+| Orchestration | Run the validate-to-promote sequence as one continuous-training job | `src/pipelines/continuous_training.py` |
 
-### 2. Create reproducible data splits
+## Pipeline in detail
 
-`src/data/split_data.py` converts the `Churn` target to 0/1, then creates stratified training, test, and benchmark sets with the configured seed (`42`). The current configuration reserves 15% each for test and benchmark; the remaining 70% is used for training. The benchmark is held aside for model promotion comparisons.
+### 1. Validate the source data
 
-### 3. Engineer and preprocess features
+`src/data/validate_data.py` applies a Pandera data contract to `data/raw/telco_churn.csv`. It verifies expected columns and types, allowed categorical values, nonnegative numeric fields, and unique `customerID` values. The job converts blank `TotalCharges` strings to missing numeric values before validation. Those values are valid missing observations and are imputed later by the fitted preprocessing pipeline.
 
-`src/features/preprocess.py` packages transformations into a scikit-learn pipeline so the same operations are fit on training data and applied to evaluation data. It removes `customerID`, creates average monthly spend, counts active add-on services, and flags customers with six or fewer months of tenure. Numeric fields are median-imputed and standardized; categorical fields are mode-imputed and one-hot encoded, with unseen categories safely ignored.
+Validation also calculates a SHA-256 hash of the raw source file. Training records this hash in MLflow and registry-version tags, allowing an experiment and a registered model to be traced back to the exact input file. Each run writes a machine-readable report to `data/validation/validation_report.json`. A schema failure stops the pipeline before any split, training, or registration operation occurs.
 
-### 4. Train and evaluate candidate algorithms
+### 2. Produce deterministic, stratified partitions
 
-`src/models/train.py` reads `configs/model_config.yaml` and trains enabled models: Logistic Regression, Random Forest, and XGBoost. Each estimator is combined with the preprocessing pipeline. The script evaluates predictions on the test split using accuracy, precision, recall, F1, ROC-AUC, and PR-AUC.
+`src/data/split_data.py` maps `Churn` from `Yes`/`No` to `1`/`0` and uses the configured seed (`42`) to create three stratified CSV files:
 
-For each run, MLflow records model parameters, metrics, dataset hash, Python version, training time, the fitted pipeline, and evaluation artifacts. Confusion matrices and classification reports are also saved under `reports/`.
+| Partition | Share | Purpose |
+|---|---:|---|
+| Training | 70% | Fit preprocessing statistics and classifier parameters |
+| Test | 15% | Compare the models trained in the current run |
+| Benchmark | 15% | Compare the registered candidate with the current champion |
 
-### 5. Register the best run as a candidate
+Stratification preserves the target distribution in all partitions. The benchmark remains outside model fitting and test-set model selection. It provides a stable, independent basis for the release decision after registration.
 
-`src/registry/model_registry.py` selects the highest-F1 MLflow run, registers its model as `Telco_Churn_Classifier`, adds model and dataset lineage tags, and points the `@candidate` alias to the new version. It then reloads the model by alias and runs a small inference check.
+### 3. Build a leakage-safe feature pipeline
 
-### 6. Compare and promote
+Every classifier is wrapped with the same scikit-learn pipeline. The pipeline is fit on training data only, then reused unchanged for test, benchmark, and incoming records. This prevents statistics from evaluation data from influencing model fitting.
 
-`src/models/promote.py` compares `@candidate` with the current `@champion` on the fixed benchmark set. A candidate must meet the configured absolute F1 and recall floors, improve F1 by at least 0.005 over the champion, and limit any recall regression to 0.02. The script writes its reasoning and metrics to `reports/evaluation/promotion_decision.json`. On success it moves the champion alias; on rejection the existing champion remains in place.
+| Transformation | Details |
+|---|---|
+| Identifier handling | Drops `customerID`, which identifies a customer but should not be a predictive feature |
+| Charge normalization | Converts `TotalCharges` to numeric values and coercively handles blanks as missing |
+| Domain feature: spend | `avg_monthly_spend = TotalCharges / (tenure + 1)` |
+| Domain feature: services | `num_services` counts active phone and add-on services marked `Yes` |
+| Domain feature: tenure | `is_new_customer` is `1` for tenure of six months or fewer |
+| Numeric processing | Median imputation followed by standard scaling |
+| Categorical processing | Most-frequent imputation and one-hot encoding |
+| New category behavior | Ignores unseen categories safely at transform time |
 
-### 7. Inspect experiment history
+The result is a single serialized artifact containing both preprocessing and the classifier. A registry model can therefore accept the original feature columns without requiring a separate feature-transformation service.
 
-`src/models/query_runs.py` ranks runs by F1, prints their key metrics, loads the best model artifact from MLflow, and reproduces sample predictions from the test data.
+### 4. Train, evaluate, and record experiments
 
-## Current Results
+`src/models/train.py` loads enabled models and their parameters from `configs/model_config.yaml`. It trains Logistic Regression, Random Forest, and XGBoost. XGBoost resolves `scale_pos_weight: auto` from the class balance in the training partition.
 
-The checked-in test-set summary is:
+Evaluation occurs on the held-out test partition. For every model, the workflow records accuracy, precision, recall, F1, ROC-AUC, and PR-AUC. It also generates a confusion matrix and a full classification report.
+
+Each model gets its own MLflow run with:
+
+- Resolved model parameters and the random seed.
+- Training and test sample counts.
+- Test metrics.
+- Dataset SHA-256, model name, Python version, and UTC training timestamp.
+- An MLflow-inferred model input/output signature.
+- The fitted scikit-learn pipeline, an input example, a confusion matrix, and a classification report.
+
+The local summary is written to `reports/evaluation/mlflow_run_summary.json`. This gives the repository a concise, inspectable record in addition to the MLflow user interface.
+
+### 5. Register the selected candidate
+
+The continuous-training orchestrator selects the highest-F1 model from the current training batch and registers its MLflow model artifact under the configured model name, `Telco_Churn_Classifier` by default. The registry module attaches version-level metadata:
+
+- Model family.
+- Source dataset SHA-256.
+- Registration timestamp in UTC.
+- Test F1, recall, and PR-AUC.
+
+It assigns the `@candidate` alias to this newly registered version, reloads the model through that alias, and runs a small inference check using test rows. Candidate registration establishes a model version for review. It does not approve the model for use as the champion.
+
+### 6. Evaluate release gates and manage the champion
+
+`src/models/promote.py` evaluates the `@candidate` and the current `@champion` on the same benchmark partition. It writes a durable decision record to `reports/evaluation/promotion_decision.json`, including model versions, metrics, thresholds, the decision, and the human-readable reason.
+
+If the candidate qualifies, the registry moves the `@champion` alias to that exact version and adds a promotion timestamp and reason as version tags. If it does not qualify, the candidate remains registered but the existing champion alias stays in place. A first candidate can bootstrap a champion when it passes the absolute quality floors.
+
+### 7. Monitor the registered champion
+
+`src/monitoring/monitor.py` evaluates the current `@champion` on a labeled incoming batch. It writes `reports/evaluation/monitoring_report.json` with the batch path and size, champion version, metrics, thresholds, status, and a `retraining_required` flag.
+
+For a controlled demonstration, the module can create a 500-row sample batch from the source data. Its drift simulation raises monthly and total charges and changes a portion of non-churn labels to churn. In practice, this simulation stands in for a newly labeled production batch. The monitor expects the same model input columns and a `Churn` target column.
+
+With `python -m src.pipelines.continuous_training --check-degradation`, the orchestrator first evaluates the champion. It skips retraining when the champion is healthy and executes the full validate-to-promote flow only when a threshold is breached.
+
+## Model governance and release rules
+
+The model registry uses aliases rather than hard-coded version numbers. Consumers can request `models:/Telco_Churn_Classifier@champion`, while a newly registered version is first exposed as `@candidate`. This makes the approved version explicit and allows the consumer reference to remain stable when a later candidate wins promotion.
+
+| Gate | Configured rule | Purpose |
+|---|---:|---|
+| Absolute F1 | Candidate F1 >= 0.58 | Sets a minimum balance between precision and recall |
+| Absolute recall | Candidate recall >= 0.70 | Ensures the candidate identifies enough actual churners |
+| Relative F1 improvement | Candidate F1 - champion F1 >= 0.005 | Avoids replacing a champion without measurable improvement |
+| Recall regression | Champion recall - candidate recall <= 0.02 | Limits loss of churn detection when a new model is stronger on F1 |
+
+The first model does not have a champion benchmark for comparison. It is promoted when it clears the absolute F1 and recall floors. Subsequent candidates must clear every applicable gate.
+
+## Results
+
+### Test-set experiment comparison
+
+The following values are from the checked-in MLflow run summary.
 
 | Model | Accuracy | Precision | Recall | F1 | ROC-AUC | PR-AUC |
 |---|---:|---:|---:|---:|---:|---:|
@@ -94,69 +192,128 @@ The checked-in test-set summary is:
 | Random Forest | 0.7588 | 0.5333 | 0.7402 | 0.6200 | 0.8349 | 0.6375 |
 | XGBoost | **0.7597** | **0.5347** | 0.7402 | 0.6209 | **0.8375** | **0.6472** |
 
-The latest saved promotion report evaluated candidate version 1 on **1,057 benchmark samples**. Its F1 was 0.6241 and recall was 0.8036. It was **rejected** because it did not improve F1 over the existing champion by the required 0.005; the champion was preserved. See [`promotion_decision.json`](reports/evaluation/promotion_decision.json) and [`mlflow_run_summary.json`](reports/evaluation/mlflow_run_summary.json).
+Logistic Regression has the strongest F1 and recall in this run, so it is the training-batch selection under the configured F1 rule. XGBoost achieves the highest accuracy, ROC-AUC, and PR-AUC. The project retains all metrics because the appropriate operating choice depends on the intervention budget and the relative costs of false positives and false negatives.
 
-## Evaluation Visuals
+### Checked-in release and monitoring evidence
 
-### Logistic Regression — Confusion Matrix
+The saved promotion report evaluates candidate version 2 on **1,057 benchmark records**. Candidate F1 is **0.6241** and recall is **0.8036**, equal to the incumbent champion's values. The candidate passes the absolute quality floors but is rejected because its F1 improvement is `+0.0000`, below the required `+0.0050`; the champion remains unchanged.
+
+The saved monitoring report evaluates champion version 1 on a 500-record simulated drift batch. Its F1 is **0.5567** and recall is **0.5183**, both below the monitoring thresholds. The report therefore marks `retraining_required: true`. These metrics document the checked-in run and can change when data, configuration, or dependencies change.
+
+See [`mlflow_run_summary.json`](reports/evaluation/mlflow_run_summary.json), [`promotion_decision.json`](reports/evaluation/promotion_decision.json), and [`monitoring_report.json`](reports/evaluation/monitoring_report.json).
+
+### Metric interpretation
+
+| Metric | Meaning in this project |
+|---|---|
+| Accuracy | Share of all customer records classified correctly |
+| Precision | Share of predicted churners who actually churned |
+| Recall | Share of actual churners that the model identified |
+| F1 | Harmonic mean of precision and recall; used to rank training candidates |
+| ROC-AUC | Ranking quality across classification thresholds |
+| PR-AUC | Precision-recall ranking quality, useful when the positive class is less common |
+
+### Assumptions and limitations
+
+The dataset is a static labeled snapshot, so the project uses a seeded random stratified split instead of a time-based validation design. A production use case with time-ordered customer events should validate on a later period before release. The configured 0.5 prediction threshold is inherited from the classifiers; selecting a threshold from retention capacity and intervention cost would be a useful business-specific extension.
+
+Monitoring is performance based and requires labeled incoming data. The included drift generator is a repeatable demonstration, not a replacement for real production telemetry or feature-distribution monitoring. A serving layer, authentication, feature freshness checks, calibration analysis, and fairness assessment are outside this repository's current scope.
+
+### Confusion matrices
+
+#### Logistic Regression
 
 <img src="reports/figures/logistic_regression_confusion_matrix.png" alt="Logistic Regression confusion matrix" width="520">
 
-### Random Forest — Confusion Matrix
+#### Random Forest
 
 <img src="reports/figures/random_forest_confusion_matrix.png" alt="Random Forest confusion matrix" width="520">
 
-### XGBoost — Confusion Matrix
+#### XGBoost
 
 <img src="reports/figures/xgboost_confusion_matrix.png" alt="XGBoost confusion matrix" width="520">
 
-## Model Registry Screenshots
+## Registry evidence
 
-### Registered Model
+### Registered model
 
-<img src="docs/screenshots/model-registry/07_registered_model_page.png" alt="Registered model page" width="640">
+<img src="docs/screenshots/model-registry/07_registered_model_page.png" alt="MLflow registered model page" width="700">
 
-### Model Version History
+### Version history
 
-<img src="docs/screenshots/model-registry/08_model_version_history.png" alt="Model version history" width="640">
+<img src="docs/screenshots/model-registry/08_model_version_history.png" alt="MLflow model version history" width="700">
 
-### Candidate Alias
+### Candidate alias
 
-<img src="docs/screenshots/model-registry/09_candidate_alias.png" alt="Candidate model alias" width="640">
+<img src="docs/screenshots/model-registry/09_candidate_alias.png" alt="MLflow candidate model alias" width="700">
 
-### Champion Alias
+### Champion alias
 
-<img src="docs/screenshots/model-registry/10_champion_alias.png" alt="Champion model alias" width="640">
+<img src="docs/screenshots/model-registry/10_champion_alias.png" alt="MLflow champion model alias" width="700">
 
-### Candidate Promotion
+### Accepted candidate example
 
-<img src="docs/screenshots/model-registry/13_candidate_promotion.png" alt="Candidate promotion" width="640">
+<img src="docs/screenshots/model-registry/13_candidate_promotion.png" alt="Candidate model promotion in MLflow" width="700">
 
-### Candidate Rejection
+### Rejected candidate example
 
-<img src="docs/screenshots/model-registry/14_candidate_rejection.png" alt="Candidate rejection" width="640">
-## Run Locally
+<img src="docs/screenshots/model-registry/14_candidate_rejection.png" alt="Candidate model rejection in MLflow" width="700">
 
-### Requirements
+## Automation
 
-- Python 3.12 or newer
-- The Telco churn CSV at `data/raw/telco_churn.csv`
+Two GitHub Actions workflows make the project repeatable outside a local workstation.
 
-Install the pinned and declared dependencies in a virtual environment:
+| Workflow | Trigger | Actions |
+|---|---|---|
+| CI - Code Quality & Tests | Push and pull request to `main` | Installs dependencies, runs Ruff checks, compiles source modules, validates the raw dataset, and runs pytest |
+| Continuous Training Pipeline | Push to `main` affecting `data/raw/**`; every Monday at 00:00 UTC; manual dispatch | Runs the orchestration module and uploads validation, evaluation, and figure artifacts |
+
+The continuous-training workflow configures MLflow for Databricks with repository secrets `DATABRICKS_HOST` and `DATABRICKS_TOKEN`. It also sets the Databricks tracking URI, Unity Catalog registry URI, experiment name, and registered-model name as environment variables. These workflow settings override the local defaults in `configs/config.yaml` without changing source code.
+
+### CI run
+
+<img src="docs/screenshots/github-actions/11_github_actions_ci_run.png" alt="Successful GitHub Actions CI workflow run" width="760">
+
+### Continuous-training run
+
+<img src="docs/screenshots/github-actions/12_github_actions_continuous_training_success.png" alt="Successful GitHub Actions continuous training workflow run" width="760">
+
+## Run locally
+
+### Prerequisites
+
+- Python 3.12 or newer.
+- The source CSV at `data/raw/telco_churn.csv` (included in this repository).
+- An MLflow-compatible tracking and model-registry store. The default local configuration uses `sqlite:///mlflow.db`.
+
+Create and activate a virtual environment, then install the declared dependencies:
 
 ```bash
 python -m venv .venv
+
 # Windows PowerShell
 .venv\Scripts\Activate.ps1
+
 # macOS / Linux
 source .venv/bin/activate
+
 python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### Execute the pipeline stages
+### Execute the full lifecycle
 
-Run each stage from the repository root:
+Run this command from the repository root to validate data, create splits, train models, register the best candidate, evaluate release gates, and either promote or retain the champion:
+
+```bash
+python -m src.pipelines.continuous_training
+```
+
+On a fresh local tracking store, the first candidate that meets the minimum F1 and recall gates becomes the initial champion. Later runs compare their candidate with that champion on the benchmark partition.
+
+### Execute stages individually
+
+Use these commands to inspect intermediate artifacts or troubleshoot a stage. Run them in sequence from the repository root:
 
 ```bash
 python -m src.data.validate_data
@@ -167,39 +324,92 @@ python -m src.models.promote
 python -m src.models.query_runs
 ```
 
-The tracking URI defaults to the local SQLite database configured in `configs/config.yaml`. Set `MLFLOW_TRACKING_URI` to use another MLflow tracking server. To inspect the local run history in the MLflow UI:
+`query_runs` ranks tracked runs by F1, loads the best model artifact, and prints sample predictions. The model registration command selects the highest-F1 run in the configured MLflow experiment.
+
+### Monitor an incoming batch
+
+Create a deterministic, simulated drift batch and assess the champion:
+
+```bash
+python -m src.monitoring.monitor --simulate-drift
+python -m src.monitoring.monitor --check-performance
+```
+
+For a sample with no injected drift, use `--simulate-clean`. To retrain only when the champion fails monitoring, run:
+
+```bash
+python -m src.pipelines.continuous_training --check-degradation
+```
+
+Monitoring requires an existing registered `@champion` and a labeled batch matching the training input schema. The `--check-degradation` path exits successfully without retraining if both configured monitoring thresholds are met.
+
+### Open the MLflow UI
+
+After local runs have been logged, start the MLflow UI:
 
 ```bash
 mlflow ui --backend-store-uri sqlite:///mlflow.db
 ```
 
-Then open `http://127.0.0.1:5000` in a browser.
+Open `http://127.0.0.1:5000` to inspect experiments, artifacts, model versions, aliases, and tags.
 
-## Repository Map
+## Configuration, artifacts, and repository layout
+
+### Configuration reference
+
+| File | Controls |
+|---|---|
+| `configs/config.yaml` | Input/output paths, target and ID columns, split sizes, random seed, MLflow defaults, promotion gates, and monitoring thresholds |
+| `configs/model_config.yaml` | Enabled estimators and their hyperparameters |
+
+Environment variables take precedence over MLflow YAML defaults:
+
+| Variable | Purpose |
+|---|---|
+| `MLFLOW_TRACKING_URI` | Tracking store for experiments and artifacts |
+| `MLFLOW_REGISTRY_URI` | Model Registry store; defaults to the selected tracking URI when absent |
+| `MLFLOW_EXPERIMENT_NAME` | MLflow experiment to use for training runs |
+| `MLFLOW_REGISTERED_MODEL_NAME` | Registered model name used by registration and promotion |
+
+### Artifact contract
+
+| Location | Contents |
+|---|---|
+| `data/validation/validation_report.json` | Data-contract result, dataset metadata, and validation details |
+| `data/processed/` | Generated `train.csv`, `test.csv`, and `benchmark.csv` partitions |
+| `reports/figures/` | Confusion matrices for each trained model |
+| `reports/evaluation/` | Classification reports, MLflow run summary, monitoring report, and promotion decision |
+| MLflow store | Experiment metrics, parameters, pipeline artifacts, model signatures, model versions, aliases, and tags |
+
+`mlflow.db`, MLflow run artifacts, virtual environments, and secret files are excluded by `.gitignore`. A fresh clone includes source code and checked-in reports, but its local MLflow history and aliases must be recreated by running the pipeline.
+
+### Repository layout
 
 ```text
-configs/                  Data, tracking, promotion, and model configuration
- data/raw/                 Raw source CSV
- data/processed/           Train, test, and fixed benchmark splits
- data/validation/          Data validation report
- src/data/                 Schema validation and stratified splitting
- src/features/             Feature engineering and preprocessing
- src/models/               Training, evaluation, run queries, promotion gates
- src/registry/             MLflow model registration and aliases
- reports/figures/          Confusion matrix images
- reports/evaluation/       Metrics, reports, and promotion decision
- docs/screenshots/         Model registry screenshots
+.github/workflows/       CI and continuous-training workflow definitions
+configs/                 Pipeline, governance, monitoring, and model settings
+data/raw/                Source Telco data and simulated incoming batch
+data/processed/          Generated train, test, and benchmark partitions
+data/validation/         Generated data-validation report
+docs/screenshots/        MLflow registry and GitHub Actions evidence
+notebooks/               Exploratory data analysis
+reports/evaluation/      Metrics, reports, and release decisions
+reports/figures/         Confusion-matrix images
+src/data/                Validation and data-splitting modules
+src/features/            Feature-engineering and preprocessing pipeline
+src/models/              Training, evaluation, querying, and promotion modules
+src/monitoring/          Incoming-batch simulation and champion monitoring
+src/pipelines/           End-to-end continuous-training orchestration
+src/registry/            MLflow registration, tags, versions, and aliases
+tests/                   Automated tests
 ```
 
-## Project Status
+## Troubleshooting
 
-Implemented: data validation, splitting, preprocessing, model training and evaluation, MLflow run tracking, candidate registration, alias-based champion promotion, and run inspection.
-
-The `src/monitoring/` and `src/pipelines/` packages are currently scaffolding. The GitHub Actions workflow files are present but do not yet define CI or continuous-training jobs. The pipeline is run locally through the individual Python modules above.
-
-## Configuration
-
-- `configs/config.yaml` controls dataset paths, split sizes, target and ID columns, MLflow names, and promotion thresholds.
-- `configs/model_config.yaml` controls which models run and their estimator parameters.
-
-Evaluation artifacts and data outputs are generated locally. The repository's `.gitignore` excludes the local MLflow tracking database and run artifacts.
+| Symptom | Action |
+|---|---|
+| Data validation fails | Check the source path and inspect `data/validation/validation_report.json` for failed columns or constraints. |
+| Training cannot find split data | Run validation and splitting first, from the repository root. YAML paths are relative to that directory. |
+| Registry or monitoring cannot find `@champion` | Run a full lifecycle once. The first candidate must pass the absolute F1 and recall gates to bootstrap the champion. |
+| MLflow cannot connect or register a model | Confirm the local store is writable or verify Databricks host/token secrets, workspace access, registry permissions, and model name. |
+| Candidate is rejected | Read `reports/evaluation/promotion_decision.json`; it records the candidate and champion scores, configured gates, and the exact rejection reason. |
