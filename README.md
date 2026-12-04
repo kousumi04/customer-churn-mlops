@@ -25,6 +25,7 @@ This is an MLOps training project focused on the model lifecycle. It does not in
 - [Solution architecture](#solution-architecture)
 - [Pipeline in detail](#pipeline-in-detail)
 - [Model governance and release rules](#model-governance-and-release-rules)
+- [Machine learning algorithms used for this dataset](#machine-learning-algorithms-used-for-this-dataset)
 - [Results](#results)
 - [Automation](#automation)
 - [Run locally](#run-locally)
@@ -124,6 +125,38 @@ Every classifier is wrapped with the same scikit-learn pipeline. The pipeline is
 | New category behavior | Ignores unseen categories safely at transform time |
 
 The result is a single serialized artifact containing both preprocessing and the classifier. A registry model can therefore accept the original feature columns without requiring a separate feature-transformation service.
+
+## Machine learning algorithms used for this dataset
+
+This project trains three **supervised binary classification** algorithms on the IBM Telco Customer Churn dataset: Logistic Regression, Random Forest, and XGBoost. The label is `Churn`: `Yes` is encoded as `1` (the positive class, a customer who left) and `No` as `0`. The source data has 7,043 customer rows and 21 columns, including the customer identifier and target; `customerID` is deliberately excluded from learning. The remaining customer attributes describe demographics, tenure, subscribed services, contract and payment arrangements, and charges. The source label distribution is 26.54% churn and 73.46% non-churn, so a model that always predicts retention would look accurate while failing the task.
+
+### What each model learns from a customer row
+
+All three estimators use the same training-only preprocessing pipeline described above. For each customer, `ChurnFeatureEngineer` derives historical average monthly spend (`TotalCharges / (tenure + 1)`), counts active phone/add-on services, and marks customers with tenure of six months or less. The pipeline imputes missing numeric values with training medians, scales numeric columns, imputes categorical values with the training mode, and one-hot encodes categories. Thus a value such as `Contract = Month-to-month` becomes a binary indicator, while numeric values such as tenure and charges become standardized inputs. The identifier is dropped. The estimator learns a mapping from this transformed feature vector to the observed churn label; it does not receive `Churn` as an input. It learns only from the 70% training partition. The held-out test partition is for model comparison, and the separate benchmark partition is reserved for promotion decisions.
+
+The feature pipeline is part of each serialized model. At prediction time a raw customer row undergoes the same transformations before the estimator returns a churn score and, at the default 0.5 decision threshold, a class prediction. This common input representation makes the comparison meaningful: differences in behavior come from the classifier rather than different feature preparation.
+
+### Logistic Regression: interpretable linear baseline
+
+Despite its name, Logistic Regression is a classification model. It forms a weighted sum of the encoded customer features and passes that sum through the logistic (sigmoid) function to estimate `P(Churn = 1 | features)`. Training chooses feature weights that minimize regularized logistic loss. With one-hot indicators, the model can learn distinct additive effects for categories such as contract type and payment method, alongside numeric effects for tenure and charges. Its linear decision boundary is a useful baseline: it is relatively simple to inspect, trains efficiently, and shows how much churn signal is explainable by additive feature effects without complex interactions.
+
+The configured `C=1.0` is the inverse regularization strength in scikit-learn: regularization discourages extreme coefficients, while a larger `C` would weaken that constraint. `solver="lbfgs"` optimizes the logistic objective, and `max_iter=1000` gives it room to converge on the expanded one-hot feature matrix. `class_weight="balanced"` gives the less frequent churn class more influence, using inverse class-frequency weights computed from the training labels. This is appropriate when missing churners (false negatives) matters, while still measuring the resulting precision/recall trade-off rather than assuming weighting is always beneficial.
+
+### Random Forest: bagged trees for nonlinear effects
+
+Random Forest builds many decision trees from bootstrap-resampled training rows. At each split, a tree selects feature conditions that separate churn outcomes; predictions across trees are aggregated (averaged probabilities/votes). A tree can represent threshold effects and interactions, such as a short-tenure customer on a month-to-month contract behaving differently from a long-tenure customer on a yearly contract. Randomly varying rows and candidate features makes the trees less correlated, and averaging reduces the variance of a single deep tree. The forest is therefore a useful nonlinear counterpart to the linear Logistic Regression baseline and can capture combinations without manually specifying interaction terms.
+
+This run uses `n_estimators=200` to average across a substantial ensemble, `max_depth=10` to constrain tree complexity, `min_samples_split=5` and `min_samples_leaf=2` to discourage splits and leaves supported by very few customers, and `class_weight="balanced"` to account for the imbalanced target. `n_jobs=-1` uses available CPU cores for parallel tree fitting. The depth and leaf limits are practical regularizers: they trade some fit to the training sample for generalization to unseen customers.
+
+### XGBoost: regularized gradient-boosted trees
+
+XGBoost (Extreme Gradient Boosting) builds trees sequentially rather than independently. Each new tree is fit to reduce the loss left by the current ensemble, using gradient information from the logistic classification objective. The final score combines contributions from many trees. This sequential correction can model nonlinear thresholds and feature interactions, and can focus later trees on customers the current ensemble handles poorly. It is often a strong tabular-data model, though it is more complex to tune and explain than the linear baseline.
+
+The configured `n_estimators=200` sets the boosting rounds, `max_depth=5` limits each tree's interaction complexity, and `learning_rate=0.05` shrinks each tree's contribution so the ensemble learns in smaller steps. `subsample=0.8` and `colsample_bytree=0.8` introduce row and feature sampling per tree, which can reduce overfitting and improve robustness. The classifier uses `eval_metric="logloss"`, a probability-sensitive measure that penalizes confident incorrect predictions. `scale_pos_weight="auto"` is resolved in code to `number of non-churn training rows / number of churn training rows`; this increases the loss contribution from the minority churn class without changing the held-out data. The resolved numeric value is logged with the run.
+
+### Why compare these three
+
+The algorithms provide complementary inductive biases for the same business question. Logistic Regression tests whether a regularized additive relationship is sufficient and provides a comparatively transparent reference. Random Forest captures nonlinear rules and interactions through bagged trees. XGBoost captures them through sequential loss reduction and regularization. Comparing the three on identical splits, features, and evaluation metrics helps distinguish a simple, stable relationship from gains that require tree-based complexity. The project does not assume one family is inherently best: it ranks training candidates by F1, protects recall through release gates, and records ROC-AUC and PR-AUC as complementary ranking measures. Since churners are the minority class, PR-AUC and recall are especially informative alongside accuracy; precision indicates how many outreach targets are truly churn risks. The preferred operating point ultimately depends on the retention team's contact capacity and the relative cost of missed churners and unnecessary interventions.
 
 ### 4. Train, evaluate, and record experiments
 
